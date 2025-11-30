@@ -70,30 +70,35 @@ function CodeView() {
       toast("You don't have enough token to generate code");
       return;
     }
-    // return;
     setLoading(true);
-    const PROMPT = JSON.stringify(messages) + ' ' + Prompt.CODE_GEN_PROMPT;
-    console.log({ PROMPT });
-    const result = await axios.post('/api/gen-ai-code', {
-      prompt: PROMPT,
-    });
 
-    console.log(result?.data);
-    const aiResp = result.data;
-    const mergedFiles = { ...Lookup.DEFAULT_FILE, ...aiResp?.files };
-    setFiles(mergedFiles);
-    await UpdateFiles({
-      workspaceId: id,
-      files: aiResp?.files,
-    });
-    setLoading(false);
-    const token =
-      Number(userDetail?.token) - Number(countToken(JSON.stringify(aiResp)));
-    setUserDetail((prev) => ({ ...prev, token: token }));
-    await UpdateToken({
-      token: token,
-      userId: userDetail?._id,
-    });
+    try {
+      const PROMPT = JSON.stringify(messages) + ' ' + Prompt.CODE_GEN_PROMPT;
+      console.log({ PROMPT });
+
+      // send prompt and get parsed JSON response
+      const res = await axios.post('/api/gen-ai-code', { prompt: PROMPT });
+      const result = res?.data ?? {};
+
+      console.log(result);
+      const aiResp = result; // server returns { files } or { files, result }
+      const mergedFiles = { ...Lookup.DEFAULT_FILE, ...(aiResp?.files ?? {}) };
+      setFiles(mergedFiles);
+
+      if (id && aiResp?.files) {
+        await UpdateFiles({ workspaceId: id, files: aiResp.files });
+      }
+
+      const usedTokens = Number(countToken(JSON.stringify(aiResp)));
+      const token = Number(userDetail?.token) - usedTokens;
+      setUserDetail((prev) => ({ ...(prev ?? {}), token }));
+      await UpdateToken({ token, userId: userDetail?._id });
+    } catch (err) {
+      console.error('GenerateAiCode failed', err?.response ?? err);
+      toast.error?.('Failed to generate code');
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (

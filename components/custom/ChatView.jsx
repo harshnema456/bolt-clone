@@ -1,11 +1,11 @@
 'use client';
+
 import { MessagesContext } from '@/context/MessagesContext';
 import { UserDetailContext } from '@/context/UserDetailContext';
 import { api } from '@/convex/_generated/api';
 import Colors from '@/data/Colors';
 import Lookup from '@/data/Lookup';
 import Prompt from '@/data/Prompt';
-import axios from 'axios';
 import { useConvex, useMutation } from 'convex/react';
 import { ArrowRight, Link, Loader2Icon } from 'lucide-react';
 import Image from 'next/image';
@@ -27,7 +27,7 @@ function ChatView() {
   const convex = useConvex();
   const { messages, setMessages } = useContext(MessagesContext);
   const { userDetail, setUserDetail } = useContext(UserDetailContext);
-  const [userInput, setUserInput] = useState();
+  const [userInput, setUserInput] = useState('');
   const [loading, setLoading] = useState(false);
   const UpdateMessages = useMutation(api.workspace.UpdateMessages);
   const { toggleSidebar } = useSidebar();
@@ -38,7 +38,7 @@ function ChatView() {
   }, [id]);
 
   /**
-   * Used to Get Workspace data using Workspace ID
+   * Get Workspace data using Workspace ID
    */
   const GetWorkspaceData = async () => {
     const result = await convex.query(api.workspace.GetWorkspace, {
@@ -46,52 +46,64 @@ function ChatView() {
     });
     setMessages(result?.messages);
   };
+
   useEffect(() => {
     if (messages?.length > 0) {
       const role = messages[messages?.length - 1].role;
-      if (role == 'user') {
+      if (role === 'user') {
         GetAiResponse();
       }
     }
   }, [messages]);
 
   const GetAiResponse = async () => {
-    // return;
     setLoading(true);
     const PROMPT = JSON.stringify(messages) + Prompt.CHAT_PROMPT;
     console.log({ PROMPT });
-    const result = await axios.post('/api/ai-chat', {
-      prompt: PROMPT,
-    });
-    console.log(result.data.result);
-    const aiResp = {
-      role: 'ai',
-      content: result.data.result,
-    };
-    setMessages((prev) => [...prev, aiResp]);
-    
-    // update token to database
 
-    await UpdateMessages({
-      messages: [...messages, aiResp],
-      workspaceId: id,
-    });
-    console.log("LEN", countToken(JSON.stringify(aiResp)));
-    const token = Number(userDetail?.token) - Number(countToken(JSON.stringify(aiResp)));
-    setUserDetail(prev=>( {...prev, token: token}))
-    await UpdateToken({
-      token: token,
-      userId: userDetail?._id
-    })
+    try {
+      const response = await fetch("/api/ai-chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt: PROMPT }),
+      });
+if (!response.ok) {
+  console.error("AI Chat API failed:", response.status);
+  return { error: "Something went wrong. Please try again later." };
+}
 
-    setLoading(false);
+      const aiResp = {
+        role: 'ai', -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
+        content: data.result,
+      };
+
+      setMessages((prev) => [...prev, aiResp]);
+
+      // update token to database
+      await UpdateMessages({
+        messages: [...messages, aiResp],
+        workspaceId: id,
+      });
+
+      console.log("LEN", countToken(JSON.stringify(aiResp)));
+      const token = Number(userDetail?.token) - Number(countToken(JSON.stringify(aiResp)));
+      setUserDetail((prev) => ({ ...prev, token }));
+      await UpdateToken({
+        token,
+        userId: userDetail?._id,
+      });
+    } catch (error) {
+      console.error("AI Chat API error:", error);
+      toast("Something went wrong while generating AI response");
+    } finally {
+      setLoading(false);
+    }
   };
 
   const onGenerate = (input) => {
-    if(userDetail?.token < 10) {
+    if (userDetail?.token < 10) {
       toast("You don't have enough token to generate code");
-      return ;
-
+      return;
     }
     setMessages((prev) => [...prev, { role: 'user', content: input }]);
     setUserInput('');
@@ -108,7 +120,7 @@ function ChatView() {
               backgroundColor: Colors.CHAT_BACKGROUND,
             }}
           >
-            {msg?.role == 'user' && (
+            {msg?.role === 'user' && (
               <Image
                 src={userDetail?.picture}
                 alt="userImage"
