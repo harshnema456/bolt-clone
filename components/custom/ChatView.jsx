@@ -15,8 +15,10 @@ import ReactMarkdown from 'react-markdown';
 import { useSidebar } from '../ui/sidebar';
 import { toast } from 'sonner';
 
+// simple token counter
 export const countToken = (inputText) => {
-  return inputText
+  if (!inputText) return 0;
+  return String(inputText)
     .trim()
     .split(/\s+/)
     .filter((word) => word).length;
@@ -34,106 +36,150 @@ function ChatView() {
   const UpdateToken = useMutation(api.users.UpdateToken);
 
   useEffect(() => {
-    id && GetWorkspaceData();
+    if (id) {
+      GetWorkspaceData();
+    }
   }, [id]);
 
   /**
    * Get Workspace data using Workspace ID
    */
   const GetWorkspaceData = async () => {
-    const result = await convex.query(api.workspace.GetWorkspace, {
-      workspaceId: id,
-    });
-    setMessages(result?.messages);
+    try {
+      const result = await convex.query(api.workspace.GetWorkspace, {
+        workspaceId: id,
+      });
+      setMessages(result?.messages ?? []);
+    } catch (err) {
+      console.error('GetWorkspaceData error:', err);
+      toast('Failed to load workspace messages');
+    }
   };
 
+  // whenever last message is from user, call AI
   useEffect(() => {
     if (messages?.length > 0) {
-      const role = messages[messages?.length - 1].role;
-      if (role === 'user') {
+      const last = messages[messages.length - 1];
+      if (last.role === 'user') {
         GetAiResponse();
       }
     }
   }, [messages]);
 
   const GetAiResponse = async () => {
+    if (!messages || messages.length === 0) return;
+
     setLoading(true);
-    const PROMPT = JSON.stringify(messages) + Prompt.CHAT_PROMPT;
-    console.log({ PROMPT });
+    const PROMPT = JSON.stringify(messages) + ' ' + Prompt.CHAT_PROMPT;
+    console.log('[ChatView] PROMPT:', PROMPT);
 
     try {
-      const response = await fetch("/api/ai-chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
+      const response = await fetch('/api/ai-chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ prompt: PROMPT }),
       });
+      console.log('[ChatView] /api/ai-chat response:', response);
+
 if (!response.ok) {
-  console.error("AI Chat API failed:", response.status);
-  return { error: "Something went wrong. Please try again later." };
+  const text = await response.text().catch(() => '');
+  console.error('AI Chat API failed:', response.status, text);
+  toast('AI response failed. Please try again.');
+  return;
 }
 
+
+      const data = await response.json().catch((err) => {
+        console.error('Failed to parse AI response JSON:', err);
+        throw new Error('Invalid JSON from AI API');
+      });
+
+      if (!data || !data.result) {
+        console.error('AI Chat API: missing result field', data);
+        toast('AI returned an empty response');
+        return;
+      }
+
       const aiResp = {
-        role: 'ai', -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
+        role: 'ai', // or 'assistant' if you prefer
         content: data.result,
       };
 
-      setMessages((prev) => [...prev, aiResp]);
+      // update local messages
+      setMessages((prev) => [...(prev ?? []), aiResp]);
 
-      // update token to database
+      // update messages in DB
       await UpdateMessages({
-        messages: [...messages, aiResp],
+        messages: [...(messages ?? []), aiResp],
         workspaceId: id,
       });
 
-      console.log("LEN", countToken(JSON.stringify(aiResp)));
-      const token = Number(userDetail?.token) - Number(countToken(JSON.stringify(aiResp)));
-      setUserDetail((prev) => ({ ...prev, token }));
-      await UpdateToken({
-        token,
-        userId: userDetail?._id,
-      });
+      // update token usage
+      const usedTokens = Number(countToken(JSON.stringify(aiResp)));
+      const currentToken = Number(userDetail?.token ?? 0);
+      const newToken = currentToken - usedTokens;
+
+      console.log('Token used:', usedTokens, 'New token:', newToken);
+
+      setUserDetail((prev) => ({
+        ...(prev ?? {}),
+        token: newToken,
+      }));
+
+      if (userDetail?._id) {
+        await UpdateToken({
+          token: newToken,
+          userId: userDetail._id,
+        });
+      }
     } catch (error) {
-      console.error("AI Chat API error:", error);
-      toast("Something went wrong while generating AI response");
+      console.error('AI Chat API error:', error);
+      toast('Something went wrong while generating AI response');
     } finally {
       setLoading(false);
     }
   };
 
   const onGenerate = (input) => {
+    const text = input.trim();
+    if (!text) return;
+
     if (userDetail?.token < 10) {
       toast("You don't have enough token to generate code");
       return;
     }
-    setMessages((prev) => [...prev, { role: 'user', content: input }]);
+
+    // push user message; useEffect will trigger GetAiResponse
+    setMessages((prev) => [...(prev ?? []), { role: 'user', content: text }]);
     setUserInput('');
   };
 
   return (
     <div className="relative h-[83vh] flex flex-col">
       <div className="flex-1 overflow-y-scroll scrollbar-hide pl-10">
-        {messages?.length > 0 && messages?.map((msg, index) => (
-          <div
-            key={index}
-            className="p-3 rounded-lg mb-2 flex gap-2 items-center justify-start leading-7"
-            style={{
-              backgroundColor: Colors.CHAT_BACKGROUND,
-            }}
-          >
-            {msg?.role === 'user' && (
-              <Image
-                src={userDetail?.picture}
-                alt="userImage"
-                width={35}
-                height={35}
-                className="rounded-full"
-              />
-            )}
-            <ReactMarkdown className="flex flex-col">
-              {msg?.content}
-            </ReactMarkdown>
-          </div>
-        ))}
+        {messages?.length > 0 &&
+          messages.map((msg, index) => (
+            <div
+              key={index}
+              className="p-3 rounded-lg mb-2 flex gap-2 items-center justify-start leading-7"
+              style={{
+                backgroundColor: Colors.CHAT_BACKGROUND,
+              }}
+            >
+              {msg?.role === 'user' && (
+                <Image
+                  src={userDetail?.picture}
+                  alt="userImage"
+                  width={35}
+                  height={35}
+                  className="rounded-full"
+                />
+              )}
+              <ReactMarkdown className="flex flex-col">
+                {msg?.content}
+              </ReactMarkdown>
+            </div>
+          ))}
         {loading && (
           <div
             className="p-3 rounded-lg mb-2 flex gap-2 items-center justify-start"
@@ -148,7 +194,7 @@ if (!response.ok) {
       </div>
 
       {/* Input Section */}
-      <div className="flex gap-2 items-end ">
+      <div className="flex gap-2 items-end">
         {userDetail && (
           <Image
             onClick={toggleSidebar}

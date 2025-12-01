@@ -33,7 +33,7 @@ function Header() {
           <Button
             className="text-white"
             style={{
-              backgroundColor: Colors.blue ,
+              backgroundColor: Colors.BLUE,
             }}
           >
             Get Started
