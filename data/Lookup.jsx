@@ -89,7 +89,7 @@ export default config;
       price:9.99
     },
     {
-      name:'Pro',
+      name:'2.5 Pro',
       tokens:'2.5M',
       value:2500000,
       desc:'Designed for professionals who need to use Bolt a few times per week.',

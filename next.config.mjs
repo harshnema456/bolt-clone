@@ -1,8 +1,17 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-    images:{
-        domains: ['lh3.googleusercontent.com']
-    }
+    reactStrictMode: true,
+    images: {
+
+        remotePatterns: [{
+            protocol: 'https',
+            hostname: 'lh3.googleusercontent.com',
+        }, ],
+    },
+
+    turbopack: {
+        root: './',
+    },
 };
 
 export default nextConfig;

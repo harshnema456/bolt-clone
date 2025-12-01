@@ -1,7 +1,7 @@
 import dedent from "dedent";
 
 export default{
-  CHAT_PROMPT:dedent`
+  CHART_PROMT:dedent`
   'You are a AI Assistant and experience in React Development.
   GUIDELINES:
   - Tell user what your are building
